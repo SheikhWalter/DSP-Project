@@ -408,18 +408,34 @@ with dpg.file_dialog(directory_selector=False, show=False, modal=True,
 
 with dpg.window(tag="Primary Window"):
     with dpg.group(horizontal=True):
-        with dpg.child_window(tag="Task selector", width=165):
+        with dpg.child_window(tag="Task selector", width=170):
             with dpg.collapsing_header(label="Spinning cat", default_open=True):
                 dpg.add_image("spinning_cat")
                 with dpg.tooltip(dpg.last_item()):
                     with dpg.group(horizontal=True):
                         dpg.add_text("\"ou ii a i o u iii a i\"")
                         dpg.add_image("rose")
+
+            dpg.add_separator()
+            dpg.add_spacer(height=2)
+            dpg.add_button(label="Read Signal", callback=lambda: dpg.show_item("signal_file_dialog"))  
+            dpg.add_spacer(height=2)
+            dpg.add_button(label="Show all signals", width=-1, height=22, callback=display_signals, tag="show_button")
+            dpg.bind_item_theme("show_button", "show_button_theme")
+            dpg.add_spacer(height=2)
+            dpg.add_button(label="Clear all signals", width=-1, height=22, callback=clear_signals, tag="clear_button")
+            dpg.bind_item_theme("clear_button", "clear_button_theme")
+            dpg.add_separator()
+            dpg.add_spacer(height=2)
+
             with dpg.collapsing_header(label="Tasks", leaf=True):
                 dpg.add_radio_button(
                     items=TASKS,
                     callback=select_task
                 )
+
+            with dpg.child_window(height=-1):
+                dpg.add_group(tag="signals_list")
 
         with dpg.group():
             with dpg.group(horizontal=True):
@@ -663,18 +679,7 @@ with dpg.window(tag="Primary Window"):
                         dpg.set_axis_limits("x_axis", -5, 5)
 
             with dpg.group(tag="I/O display", horizontal=True):
-                with dpg.child_window(width=270, height=-1):
-                    dpg.add_button(label="Show all signals", width=-1, height=22, callback=display_signals, tag="show_button")
-                    dpg.bind_item_theme("show_button", "show_button_theme")
-                    dpg.add_button(label="Clear all signals", width=-1, height=22, callback=clear_signals, tag="clear_button")
-                    dpg.bind_item_theme("clear_button", "clear_button_theme")
-
-                    dpg.add_separator()
-                    dpg.add_spacer(height=2)
-                    dpg.add_button(label="Read Signal", callback=lambda: dpg.show_item("signal_file_dialog"))  
-
-                    with dpg.child_window(height=-1):
-                        dpg.add_group(tag="signals_list")
+                
 
                 with dpg.child_window():
                     dpg.add_text("Output console:")
