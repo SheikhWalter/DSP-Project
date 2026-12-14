@@ -14,7 +14,7 @@ def read_signal_from_file(file_path):
     return signal_dict
 
 # DFT
-dft_input_sig = read_signal_from_file(r"D:\Programming\DSP\Project\Test_Cases_6\DFT\input_Signal_DFT.txt")
+dft_input_sig = read_signal_from_file(r"Test_Cases_6\DFT\input_Signal_DFT.txt")
 print("Input Signal for DFT:", dft_input_sig)
 
 dft_output_amps = [20.9050074380220, 11.3137084989848, 8.65913760233915, 8, 8.65913760233915, 11.3137084989848, 20.9050074380220]

@@ -399,6 +399,72 @@ def convolve_signals():
     convolved_sig = Signal(0, t5.convolve_signals(SIGNALS[name1].sig, SIGNALS[name2].sig))
     register_signal(convolved_sig, f"{name1}∗{name2}")
 
+# TODO Task 6
+def clear_dft_table():
+    for row in dpg.get_item_children("dft_table", 1) or []:
+        dpg.delete_item(row)
+
+
+def compute_dft_gui():
+    children = dpg.get_item_children("dft-sig", 1)
+    if not children:
+        log("Please drop a signal for DFT.", "error")
+        return
+
+    name = dpg.get_value(children[0])
+    sig_dict = SIGNALS[name].sig
+    if not sig_dict:
+        log(f"Signal '{name}' is empty.", "error")
+        return
+
+    fs = dpg.get_value("dft_fs")
+    amplitudes, phases = t6.dft(sig_dict)
+    N = len(amplitudes)
+
+    amp_sig = Signal(0, {k: amplitudes[k] for k in range(N)})
+    phase_sig = Signal(0, {k: phases[k] for k in range(N)})
+
+    amp_name = f"{name}_DFT_Amp"
+    phase_name = f"{name}_DFT_Phase"
+    register_signal(amp_sig, amp_name)
+    register_signal(phase_sig, phase_name)
+
+    clear_dft_table()
+    df = fs / N if fs > 0 else 1.0
+    for k in range(N):
+        with dpg.table_row(parent="dft_table"):
+            dpg.add_text(str(k))
+            dpg.add_text(f"{k * df:.4f}")
+            dpg.add_text(f"{amplitudes[k]:.6f}")
+            dpg.add_text(f"{phases[k]:.6f}")
+
+    drop_on_plot(None, amp_name)
+    log(f"Computed DFT for '{name}' (N={N}, dF={df:.4f} Hz).", "ok")
+
+
+def compute_idft_gui():
+    amp_children = dpg.get_item_children("idft-amp-sig", 1)
+    phase_children = dpg.get_item_children("idft-phase-sig", 1)
+    if not amp_children or not phase_children:
+        log("Please drop both Amplitude and Phase signals for IDFT.", "error")
+        return
+
+    amp_name = dpg.get_value(amp_children[0])
+    phase_name = dpg.get_value(phase_children[0])
+
+    amps = list(SIGNALS[amp_name].sig.values())
+    phases = list(SIGNALS[phase_name].sig.values())
+
+    if len(amps) != len(phases):
+        log(f"Length mismatch: '{amp_name}' ({len(amps)}) vs '{phase_name}' ({len(phases)}).", "error")
+        return
+
+    reconstructed = t6.idft(amps, phases)
+    out_name = f"{amp_name.removesuffix('_DFT_Amp')}_IDFT"
+    register_signal(Signal(0, reconstructed), out_name)
+    drop_on_plot(None, out_name)
+    log(f"Computed IDFT -> '{out_name}' (N={len(reconstructed)}).", "ok")
+
 # Main GUI
 with dpg.file_dialog(directory_selector=False, show=False, modal=True,
                      callback=read_signal, tag="signal_file_dialog",
@@ -663,6 +729,75 @@ with dpg.window(tag="Primary Window"):
                             label="Convolve", 
                             callback=convolve_signals
                         )
+
+                    # Task 6
+                    with dpg.group(tag="Task 6", show=False):
+                        with dpg.table(header_row=False, borders_innerH=True, borders_innerV=True):
+                            dpg.add_table_column()
+                            dpg.add_table_column()
+
+                            # Row 1: DFT
+                            with dpg.table_row():
+                                with dpg.table_cell():
+                                    dpg.add_text("Discrete Fourier Transform (DFT)")
+                                    with dpg.child_window(
+                                        tag="dft-sig",
+                                        height=45,
+                                        payload_type="signal",
+                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)),
+                                    ):
+                                        pass
+                                    dpg.add_spacer(height=4)
+                                    dpg.add_input_float(
+                                        label="Fs (Hz)",
+                                        tag="dft_fs",
+                                        default_value=1.0,
+                                        min_value=0.0001,
+                                        min_clamped=True,
+                                        width=110,
+                                    )
+                                    dpg.add_spacer(height=4)
+                                    with dpg.group(horizontal=True):
+                                        dpg.add_button(label="Compute DFT", callback=compute_dft_gui)
+                                        dpg.add_button(label="Clear Table", callback=clear_dft_table)
+
+                                # Row 1, Col 2: IDFT
+                                with dpg.table_cell():
+                                    dpg.add_text("Inverse DFT (IDFT)")
+                                    dpg.add_text("Amplitudes:")
+                                    with dpg.child_window(
+                                        tag="idft-amp-sig",
+                                        height=40,
+                                        payload_type="signal",
+                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)),
+                                    ):
+                                        pass
+                                    dpg.add_text("Phases (rad):")
+                                    with dpg.child_window(
+                                        tag="idft-phase-sig",
+                                        height=40,
+                                        payload_type="signal",
+                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)),
+                                    ):
+                                        pass
+                                    dpg.add_spacer(height=4)
+                                    dpg.add_button(label="Compute IDFT", callback=compute_idft_gui)
+
+                        dpg.add_spacer(height=8)
+                        with dpg.child_window(height=220):
+                            with dpg.table(
+                                tag="dft_table",
+                                header_row=True,
+                                borders_innerH=True,
+                                borders_outerH=True,
+                                borders_innerV=True,
+                                borders_outerV=True,
+                                row_background=True,
+                            ):
+                                dpg.add_table_column(label="k")
+                                dpg.add_table_column(label="Freq (Hz)")
+                                dpg.add_table_column(label="Amplitude")
+                                dpg.add_table_column(label="Phase (rad)")
 
                 with dpg.child_window(tag="plot_panel", height=550):
                     with dpg.plot(

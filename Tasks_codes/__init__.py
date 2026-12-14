@@ -3,6 +3,7 @@ import math
 from . import Task1 as t1
 from . import Task3 as t3
 from . import Task5 as t5
+from . import Task6 as t6
 
 # Classes
 
@@ -20,7 +21,7 @@ class Signal():
 
 # Globals
 
-TASKS = ["Task 1", "Task 2", "Task 3", "Task 5"]
+TASKS = ["Task 1", "Task 2", "Task 3", "Task 5", "Task 6"]
 N_SAMPLES = None
 SIGNALS: dict[str, Signal] = {}
 SIG_NUM = 0
