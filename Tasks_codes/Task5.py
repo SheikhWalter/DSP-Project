@@ -1,24 +1,23 @@
-def average_signal(signal: dict, size):
-    avg_sig = {}
-    keys = list(signal.keys())
-    for n in range(keys[0], keys[-size]):
-        avg_sig[n] = sum([signal[i] for i in keys[n:n+size]])/size
-    return avg_sig
+import cmath    # A library for complex numbers
 
-def sharpen_signal(signal: dict, der):
-    keys = list(signal.keys())
-    if der == "First":
-        return {n: signal[n] - signal[n-1] for n in keys[1:]}
-    else:
-        return {n: signal[n+1] - 2 * signal[n] + signal[n-1] for n in keys[1:-1]}
+def dft(signal):
+    N = len(signal)
+    
+    amplitudes, phases = [], []
+    for k in range(N):
+        ft = sum(signal[n] * cmath.e ** (-2j * cmath.pi * k * n / N) for n in signal.keys())
+        amplitudes.append(abs(ft))        # Compute the magnitude of the Fourier Transform (sqrt(real^2 + imag^2))
+        phases.append(cmath.phase(ft))    # Compute the phase of the Fourier Transform (arctan(imag, real))
 
-def convolve_signals(x: dict, y: dict):
-    keysx = list(x.keys())
-    keysy = list(y.keys())
-    minconv = keysx[0] + keysy[0]
-    maxconv = keysx[-1] + keysy[-1]
+    return amplitudes, phases
 
-    conv_sig = {}
-    for n in range(minconv, maxconv + 1):
-        conv_sig[n] = sum([x[k]*y[n-k] for k in x if (n - k) in y])
-    return conv_sig
+def idft(amplitudes, phases):
+    N = len(amplitudes)
+
+    X = [cmath.rect(amplitudes[f], phases[f]) for f in range(N)]    # Convert polar coordinates (amplitude, phase) to rectangular form (real, imag)
+    signal = {}
+    for n in range(N):
+        ft = sum(X[k] * cmath.exp(2j * cmath.pi * k * n / N) for k in range(N))
+        signal[n] = round(ft.real / N, 10)
+
+    return signal

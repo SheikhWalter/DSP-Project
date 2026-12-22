@@ -1,5 +1,5 @@
 import os
-from Tasks_codes import Task6
+from Tasks_codes import Task5
 import Test_Cases_6.signalcompare as sc
 
 def read_signal_from_file(file_path):
@@ -20,7 +20,7 @@ print("Input Signal for DFT:", dft_input_sig)
 dft_output_amps = [20.9050074380220, 11.3137084989848, 8.65913760233915, 8, 8.65913760233915, 11.3137084989848, 20.9050074380220]
 dft_output_phases = [1.96349540849362, 2.35619449019235, 2.74889357189107, -3.14159265358979, -2.74889357189107, -2.35619449019235, -1.96349540849362]
 
-dft_amps, dft_phases = Task6.dft(dft_input_sig)
+dft_amps, dft_phases = Task5.dft(dft_input_sig)
 
 print("DFT Amplitudes:", dft_amps)
 print("DFT Phases:", dft_phases)
@@ -36,5 +36,5 @@ else:
     print("DFT phase comparison failed.")
 
 # IDFT
-output_signal = Task6.idft(dft_amps, dft_phases)
+output_signal = Task5.idft(dft_amps, dft_phases)
 print("IDFT Output Signal:", output_signal)

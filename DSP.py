@@ -376,7 +376,7 @@ def average_signal():
         log("Filter size can't be larger than the signal itself", "error")
         return
 
-    averaged_sig = Signal(0, t5.average_signal(SIGNALS[name].sig, size))
+    averaged_sig = Signal(0, t4.average_signal(SIGNALS[name].sig, size))
     register_signal(averaged_sig, f"{name}_avg_{size}")
 
 def sharpen_signal():
@@ -385,7 +385,7 @@ def sharpen_signal():
     name = name[0]
     der = dpg.get_value("der_type")
 
-    sharpened_sig = Signal(0, t5.sharpen_signal(SIGNALS[name].sig, der))
+    sharpened_sig = Signal(0, t4.sharpen_signal(SIGNALS[name].sig, der))
     register_signal(sharpened_sig, f"{name}_{"1st" if der == "First" else "2nd"}_sharp")
 
 def convolve_signals():
@@ -396,7 +396,7 @@ def convolve_signals():
     if not name2: return
     name2 = name2[0]
 
-    convolved_sig = Signal(0, t5.convolve_signals(SIGNALS[name1].sig, SIGNALS[name2].sig))
+    convolved_sig = Signal(0, t4.convolve_signals(SIGNALS[name1].sig, SIGNALS[name2].sig))
     register_signal(convolved_sig, f"{name1}∗{name2}")
 
 # TODO Task 6
@@ -418,7 +418,7 @@ def compute_dft_gui():
         return
 
     fs = dpg.get_value("dft_fs")
-    amplitudes, phases = t6.dft(sig_dict)
+    amplitudes, phases = t5.dft(sig_dict)
     N = len(amplitudes)
 
     amp_sig = Signal(0, {k: amplitudes[k] for k in range(N)})
@@ -459,7 +459,7 @@ def compute_idft_gui():
         log(f"Length mismatch: '{amp_name}' ({len(amps)}) vs '{phase_name}' ({len(phases)}).", "error")
         return
 
-    reconstructed = t6.idft(amps, phases)
+    reconstructed = t5.idft(amps, phases)
     out_name = f"{amp_name.removesuffix('_DFT_Amp')}_IDFT"
     register_signal(Signal(0, reconstructed), out_name)
     drop_on_plot(None, out_name)
@@ -658,9 +658,9 @@ with dpg.window(tag="Primary Window"):
                                 dpg.add_table_column(label="Code")
                                 dpg.add_table_column(label="Err")
                     
-                    # Task 5
+                    # Task 4
 
-                    with dpg.group(tag="Task 5", show=False):
+                    with dpg.group(tag="Task 4", show=False):
                         # Averaging
 
                         dpg.add_separator(label="Moving average:")
@@ -730,8 +730,8 @@ with dpg.window(tag="Primary Window"):
                             callback=convolve_signals
                         )
 
-                    # Task 6
-                    with dpg.group(tag="Task 6", show=False):
+                    # Task 5
+                    with dpg.group(tag="Task 5", show=False):
                         with dpg.table(header_row=False, borders_innerH=True, borders_innerV=True):
                             dpg.add_table_column()
                             dpg.add_table_column()
@@ -798,6 +798,11 @@ with dpg.window(tag="Primary Window"):
                                 dpg.add_table_column(label="Freq (Hz)")
                                 dpg.add_table_column(label="Amplitude")
                                 dpg.add_table_column(label="Phase (rad)")
+
+                    # Task 6
+                    
+                    with dpg.group(tag="Task 6", show=False):
+                        pass
 
                 with dpg.child_window(tag="plot_panel", height=550):
                     with dpg.plot(
