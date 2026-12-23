@@ -157,14 +157,15 @@ def set_signal(window, name, multi=False):
         dpg.delete_item(window, children_only=True)
     drop_on_window(window, name)
 
-def signal_picker(tag, height=40, multi=False):
+def signal_picker(tag, height=40, multi=False, width=-1):
     def on_select(sender, name):
         set_signal(tag, name, multi)
         dpg.set_value(sender, "")     # so the same signal can be picked again
 
-    dpg.add_combo(items=list(SIGNALS), width=-1, tag=f"{tag}-combo", callback=on_select)
+    dpg.add_combo(items=list(SIGNALS), width=width, tag=f"{tag}-combo", callback=on_select)
     dpg.add_child_window(
         height=height,
+        width=width,
         tag=tag,
         payload_type="signal",
         drop_callback=lambda s, a: set_signal(s, a, multi)
@@ -191,26 +192,59 @@ def delete_signal(sender, _, name):
     refresh_signal_widgets()
 
 def read_signal(sender, app_data):
-    global N_SAMPLES, SIGNAL
-    path = app_data["file_path_name"]
-    try:
-        with open(path, "r") as file:
-            lines = [l.strip() for l in file.read().splitlines()]
-        #N_SAMPLES = content[2]
-        new_sig = {}
-        for line in lines[3:]:
-            if not line:
-                continue
-            n, x = line.split()[:2]
-            new_sig[int(n)] = float(x)
-    except (ValueError, OSError) as e:
-        log(f"Could not read signal file: {e}", "error")
+    selected = app_data.get("selections")
+    if isinstance(selected, dict):
+        raw_paths = list(selected.values())
+    elif isinstance(selected, (list, tuple)):
+        raw_paths = list(selected)
+    else:
+        raw_paths = [app_data.get("file_path_name")]
+
+    current_path = app_data.get("current_path", "")
+    paths = []
+    seen = set()
+    for raw_path in raw_paths:
+        if not raw_path:
+            continue
+        path = Path(raw_path)
+        if not path.is_absolute() and current_path:
+            path = Path(current_path) / path
+        key = str(path.resolve())
+        if key not in seen:
+            seen.add(key)
+            paths.append(path)
+
+    if not paths:
+        log("No signal files were selected.", "warn")
         return
-        
-    register_signal(Signal(0, new_sig), unique_name(Path(path).stem))
+
+    for path in paths:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+            new_sig = {}
+            for line_number, line in enumerate(lines[3:], start=4):
+                if not line.strip():
+                    continue
+                parts = line.split()
+                if len(parts) < 2:
+                    raise ValueError(f"line {line_number} must contain an index and sample")
+                index, sample = int(parts[0]), float(parts[1])
+                if not math.isfinite(sample):
+                    raise ValueError(f"line {line_number} has a non-finite sample")
+                if index in new_sig:
+                    raise ValueError(f"duplicate sample index {index} on line {line_number}")
+                new_sig[index] = sample
+            if not new_sig:
+                raise ValueError("file contains no signal samples after its three header lines")
+
+            name = unique_name(path.stem)
+            register_signal(Signal(0, new_sig), name)
+        except (OSError, UnicodeError, ValueError) as exc:
+            log(f"Could not read signal '{path.name}': {exc}", "error")
+
     refresh_signal_widgets()
 
-def register_signal(signal: Signal, name: str):
+def register_signal(signal: Signal, name: str, log_added=True):
     if name in SIGNALS.keys():
         return
     SIGNALS[name] = signal
@@ -221,7 +255,8 @@ def register_signal(signal: Signal, name: str):
     with dpg.drag_payload(parent=new_sig, drag_data=name, payload_type="signal"):
         dpg.add_text(name)
 
-    log(f"Added {name} successfully", "ok")
+    if log_added:
+        log(f"Added {name} successfully", "ok")
 
 def export_signal(sender, _, name):
     signal = ["0", "0", f"{len(SIGNALS[name].sig)}"] + [f"{int(n)} {x}" for n,x in SIGNALS[name].sig.items()]
@@ -498,6 +533,7 @@ def compute_idft_gui():
     log(f"Computed IDFT -> '{out_name}' (N={len(reconstructed)}).", "ok")
 
 # TODO Task 6
+CLASSIFICATION_TEST_SIGNAL = None
 
 def filter_signals():
     name = get_values("filtered-sig")
@@ -544,12 +580,104 @@ def filter_signals():
     short = {"Low pass": "LPF", "High pass": "HPF", "Band pass": "BPF", "Band stop": "BSF"}
     register_signal(filtered_sig, f"{name}_{short[fil_type]}_{method}")
 
+
+def correlation_signal_values(picker_tag):
+    names = get_values(picker_tag)
+    if not names:
+        raise ValueError("Choose a signal first. Load signals with the Read Signal button.")
+    return names[0], list(SIGNALS[names[0]].sig.values())
+
+
+def publish_correlation_output(base_name, indices, values):
+    """Register and plot a correlation result as a reusable signal."""
+    name = unique_name(base_name)
+    output = Signal(0, {int(index): float(value) for index, value in zip(indices, values)})
+    register_signal(output, name, log_added=False)
+    refresh_signal_widgets()
+    drop_on_plot(None, name)
+    return name
+
+
+def correlate_gui():
+    try:
+        x_name, x = correlation_signal_values("corr-sig-1")
+        y_name, y = correlation_signal_values("corr-sig-2")
+        indices, values = t6.normalized_circular_correlation(x, y)
+        publish_correlation_output(f"corr_{x_name}_{y_name}", indices, values)
+    except (OSError, ValueError, KeyError) as exc:
+        log(f"Correlation could not be calculated: {exc}", "error")
+
+
+def time_delay_gui():
+    try:
+        x_name, x = correlation_signal_values("delay-sig-1")
+        y_name, y = correlation_signal_values("delay-sig-2")
+        fs = dpg.get_value("corr-fs")
+        t6.estimate_time_delay(x, y, fs)
+        indices, values = t6.normalized_circular_correlation(x, y)
+        publish_correlation_output(f"delay_corr_{x_name}_{y_name}", indices, values)
+    except (OSError, ValueError, KeyError) as exc:
+        log(f"Time delay could not be estimated: {exc}", "error")
+
+
+def load_correlation_test_signal(sender, app_data):
+    global CLASSIFICATION_TEST_SIGNAL
+    path = Path(app_data["file_path_name"])
+    try:
+        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        rows = [line.split() for line in lines]
+        if all(len(row) == 1 for row in rows):
+            values = [float(row[0]) for row in rows]
+        else:
+            values = [float(row[1]) for row in rows[3:] if len(row) >= 2]
+        if not values:
+            raise ValueError("the file contains no numeric samples")
+        CLASSIFICATION_TEST_SIGNAL = (path.name, values)
+        log(f"Loaded classification test signal from {path.name}", "ok")
+    except (OSError, UnicodeError, ValueError) as exc:
+        log(f"Could not load correlation signal: {exc}", "error")
+
+
+def classify_test_signal_gui():
+    try:
+        if CLASSIFICATION_TEST_SIGNAL is None:
+            raise ValueError("Load a test signal from file first.")
+        test_name, test_signal = CLASSIFICATION_TEST_SIGNAL
+        template_root = Path(__file__).resolve().parent / "Correlation Task Files" / "point3 Files"
+
+        def load_templates(folder, prefix):
+            templates = []
+            for index in range(1, 6):
+                path = template_root / folder / f"{prefix}{index}.txt"
+                samples = [float(line.strip()) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+                templates.append(samples)
+            return templates
+
+        class1 = load_templates("Class 1", "down")
+        class2 = load_templates("Class 2", "up")
+        decision, averages, _ = t6.classify_corr(test_signal, class1, class2)
+        if decision is None:
+            result = "The class averages are tied; no class was selected."
+        else:
+            movement = "Downward" if decision == 1 else "Upward"
+            result = f"Predicted Class {decision} ({movement})."
+        log(f"Template classification for {test_name}: {result}", "info")
+        log(f"Class 1 (Downward) average correlation: {averages[1]:.8f}", "info")
+        log(f"Class 2 (Upward) average correlation: {averages[2]:.8f}", "info")
+    except (OSError, UnicodeError, ValueError, KeyError) as exc:
+        log(f"Template classification could not be completed: {exc}", "error")
+
 # Main GUI
 with dpg.file_dialog(directory_selector=False, show=False, modal=True,
                      callback=read_signal, tag="signal_file_dialog",
-                     width=700, height=400):
+                     width=700, height=400, file_count=10):
     dpg.add_file_extension(".txt", color=(0, 255, 0, 255))
     dpg.add_file_extension(".*")
+
+with dpg.file_dialog(directory_selector=False, show=False, modal=True,
+                     callback=load_correlation_test_signal, tag="correlation_file_dialog",
+                     width=700, height=400):
+    dpg.add_file_extension(".txt", color=(0, 255, 0, 255))
 
 with dpg.window(tag="Primary Window"):
     with dpg.group(horizontal=True):
@@ -563,7 +691,7 @@ with dpg.window(tag="Primary Window"):
 
             dpg.add_separator()
             dpg.add_spacer(height=2)
-            dpg.add_button(label="Read Signal", callback=lambda: dpg.show_item("signal_file_dialog"))  
+            dpg.add_button(label="Read Signals", callback=lambda: dpg.show_item("signal_file_dialog"))  
             dpg.add_spacer(height=2)
             dpg.add_button(label="Show all signals", width=-1, height=22, callback=display_signals, tag="show_button")
             dpg.bind_item_theme("show_button", "show_button_theme")
@@ -814,8 +942,36 @@ with dpg.window(tag="Primary Window"):
                     with dpg.group(tag="Task 6", show=False, horizontal=True):
                         with dpg.child_window(label="Correlation", width=475):
                             dpg.add_text("Correlation:")
-                            dpg.add_separator()
-                            # TODO Put correlation gui code here
+                            dpg.add_separator(label="Direct Correlation")
+                            with dpg.group(horizontal=True):
+                                with dpg.group(width=215):
+                                    dpg.add_text("Signal Input 1:")
+                                    signal_picker("corr-sig-1", width=205)
+                                with dpg.group(width=215):
+                                    dpg.add_text("Signal Input 2:")
+                                    signal_picker("corr-sig-2", width=205)
+                            dpg.add_button(label="Calculate correlation", callback=correlate_gui, width=-1)
+
+                            dpg.add_separator(label="Time Delay")
+                            with dpg.group(horizontal=True):
+                                with dpg.group(width=215):
+                                    dpg.add_text("Signal Input 1:")
+                                    signal_picker("delay-sig-1", width=205)
+                                with dpg.group(width=215):
+                                    dpg.add_text("Signal Input 2:")
+                                    signal_picker("delay-sig-2", width=205)
+                            dpg.add_input_float(
+                                label="Sampling frequency (Hz)", tag="corr-fs", default_value=100.0,
+                                min_value=0.000001, min_clamped=True, width=180,
+                            )
+                            dpg.add_button(label="Estimate time delay", callback=time_delay_gui, width=-1)
+
+                            dpg.add_separator(label="Classification")
+                            dpg.add_button(
+                                label="Load test signal from file",
+                                callback=lambda: dpg.show_item("correlation_file_dialog"), width=-1,
+                            )
+                            dpg.add_button(label="Classify test signal", callback=classify_test_signal_gui, width=-1)
 
                         
                         with dpg.child_window(label="FIR"):
