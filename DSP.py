@@ -512,11 +512,37 @@ def filter_signals():
     attenuation = dpg.get_value("fir-attenuation")
     tb = dpg.get_value("fir-tb")
 
+    x = SIGNALS[name].sig
     h = t6.make_FIR(fil_type, fs, fc, attenuation, tb)
-    filtered_sig = Signal(0, t4.convolve_signals(SIGNALS[name].sig, h))
+
+    method = dpg.get_value("fil_method")
+    # Direct method (time domain):
+    if method == "Direct":
+        filtered = t4.convolve_signals(x, h)
+    # Fast method (frequency domain):
+    elif method == "Fast":
+        x_start, h_start = min(x), min(h)
+        size = (max(x) - x_start) + (max(h) - h_start) + 1
+
+        # Re-index from 0 and zero pad both signals to the output length
+        x_pad = {i: x.get(x_start + i, 0) for i in range(size)}
+        h_pad = {i: h.get(h_start + i, 0) for i in range(size)}
+
+        x_amp, x_phase = t5.dft(x_pad)
+        h_amp, h_phase = t5.dft(h_pad)
+
+        # Multiplying complex numbers: multiply amplitudes, add phases
+        y = t5.idft([x_a * h_a for x_a, h_a in zip(x_amp, h_amp)],
+                    [x_p + h_p for x_p, h_p in zip(x_phase, h_phase)])
+
+        # Restore the original indices
+        start = x_start + h_start
+        filtered = {start + n: value for n, value in y.items()}
+
+    filtered_sig = Signal(0, filtered)
 
     short = {"Low pass": "LPF", "High pass": "HPF", "Band pass": "BPF", "Band stop": "BSF"}
-    register_signal(filtered_sig, f"{name}_{short[fil_type]}")
+    register_signal(filtered_sig, f"{name}_{short[fil_type]}_{method}")
 
 # Main GUI
 with dpg.file_dialog(directory_selector=False, show=False, modal=True,
@@ -857,7 +883,12 @@ with dpg.window(tag="Primary Window"):
                                         default_value=10,
                                         tag="fir-tb"
                                     )
-
+                                dpg.add_radio_button(
+                                    items=["Direct", "Fast"],
+                                    default_value="Direct",
+                                    tag="fil_method",
+                                    horizontal=True
+                                )
                             dpg.add_button(
                                 label="Apply filter", 
                                 callback=filter_signals

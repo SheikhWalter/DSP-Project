@@ -15,13 +15,16 @@ def ideal_response(fil_type, fc, n):
 
 def make_FIR(fil_type, fs, fc, attenuation, tb):
     # Selecting suitable window
-    if attenuation <= 21:
-        tw, window = 0.9, lambda n, N: 1.0
-    elif attenuation <= 44:
+    if attenuation <= 21:           # Rectangular
+        tw, window = 0.9, lambda n, N: 1.0  
+
+    elif attenuation <= 44:         # Hanning
         tw, window = 3.1, lambda n, N: 0.5 + 0.5 * math.cos(2*math.pi*n/N)
-    elif attenuation <= 53:
+
+    elif attenuation <= 53:         # Hamming
         tw, window = 3.3, lambda n, N: 0.54 + 0.46 * math.cos(2*math.pi*n/N)
-    elif attenuation <= 74:
+
+    elif attenuation <= 74:         # Blackman
         tw, window = 5.5, lambda n, N: 0.42 + 0.5 * math.cos(2*math.pi*n/(N-1)) + 0.08 * math.cos(4*math.pi*n/(N-1))
 
     # Calculation of N
