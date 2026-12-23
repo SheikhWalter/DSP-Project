@@ -557,8 +557,8 @@ with dpg.window(tag="Primary Window"):
                 dpg.add_group(tag="signals_list")
 
         with dpg.group():
-            with dpg.group(horizontal=True):
-                with dpg.child_window(tag="Main task", width=550, height=550):
+            with dpg.group(horizontal=True, height=700):
+                with dpg.child_window(tag="Main task", width=950):
 
                     # Task 1
                     
@@ -785,8 +785,8 @@ with dpg.window(tag="Primary Window"):
                                 dpg.add_table_column(label="Phase (rad)")
 
                     # Task 6
-                    with dpg.group(tag="Task 6", show=False):
-                        with dpg.child_window(label="Correlation", height=275):
+                    with dpg.group(tag="Task 6", show=False, horizontal=True):
+                        with dpg.child_window(label="Correlation", width=475):
                             dpg.add_text("Correlation:")
                             dpg.add_separator()
                             # TODO Put correlation gui code here
@@ -864,7 +864,7 @@ with dpg.window(tag="Primary Window"):
                             )
                             
 
-                with dpg.child_window(tag="plot_panel", height=550):
+                with dpg.child_window(tag="plot_panel"):
                     with dpg.plot(
                         label="Signal plot", 
                         width=-1, height=-1,
@@ -895,6 +895,7 @@ FRAME_DELAY = 0.04
 
 dpg.setup_dearpygui()
 dpg.show_viewport()
+dpg.maximize_viewport()
 dpg.set_primary_window("Primary Window", True)
 on_resize()
 
