@@ -5,13 +5,13 @@ def ideal_response(fil_type, fc, n):
     S = lambda fc: 2*fc if n == 0 else math.sin(2*math.pi*fc*n) / (math.pi*n)
     delta = 1 if n == 0 else 0
 
-    if fil_type == "lowpass":
+    if fil_type == "Low pass":
         return S(fc[0])
-    if fil_type == "highpass":
+    if fil_type == "High pass":
         return delta - S(fc[0])
-    if fil_type == "bandpass":
+    if fil_type == "Band pass":
         return S(fc[1]) - S(fc[0])
-    return delta - (S(fc[1]) - S(fc[0]))  # Only bandstop is left bruh
+    return delta - (S(fc[1]) - S(fc[0]))  # Only band stop is left bruh
 
 def make_FIR(fil_type, fs, fc, attenuation, tb):
     # Selecting suitable window
@@ -30,10 +30,10 @@ def make_FIR(fil_type, fs, fc, attenuation, tb):
 
     # Shifting Fc by half the transision band to center the slope
     half = tb / 2
-    shifts = {"lowpass": [+half], 
-              "highpass": [-half],
-              "bandpass": [-half, +half], 
-              "bandstop": [+half, -half]}
+    shifts = {"Low pass": [+half], 
+              "High pass": [-half],
+              "Band pass": [-half, +half], 
+              "Band stop": [+half, -half]}
     fc = [(f + s) / fs for f, s in zip(fc, shifts[fil_type])]   # Normalizing frequencies by the fs
 
     # Filter is symmetric, so calculate only one half and put same value in the opposite index

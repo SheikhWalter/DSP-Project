@@ -7,6 +7,7 @@ import math
 from PIL import Image
 from tkinter import filedialog, Tk
 from Tasks_codes import *
+from pathlib import Path
 
 dpg.create_context()
 
@@ -144,10 +145,38 @@ def select_task(_, app_data):
     for task in TASKS:
         dpg.configure_item(task, show=(task == app_data))
 
-def sig_name():
-    global SIG_NUM
-    SIG_NUM += 1
-    return f"Sig_{SIG_NUM}"
+def unique_name(base):
+    name, i = base, 2
+    while name in SIGNALS:
+        name = f"{base}_{i}"
+        i += 1
+    return name
+
+def set_signal(window, name, multi=False):
+    if not multi:
+        dpg.delete_item(window, children_only=True)
+    drop_on_window(window, name)
+
+def signal_picker(tag, height=40, multi=False):
+    def on_select(sender, name):
+        set_signal(tag, name, multi)
+        dpg.set_value(sender, "")     # so the same signal can be picked again
+
+    dpg.add_combo(items=list(SIGNALS), width=-1, tag=f"{tag}-combo", callback=on_select)
+    dpg.add_child_window(
+        height=height,
+        tag=tag,
+        payload_type="signal",
+        drop_callback=lambda s, a: set_signal(s, a, multi)
+    )
+    SIGNAL_PICKERS.append(tag)
+
+def refresh_signal_widgets():
+    for tag in SIGNAL_PICKERS:
+        dpg.configure_item(f"{tag}-combo", items=list(SIGNALS))
+        for item in dpg.get_item_children(tag, 1):
+            if dpg.get_value(item) not in SIGNALS:
+                dpg.delete_item(item)
 
 def clear_signals():
     # Delete plot series from y_axis
@@ -159,6 +188,7 @@ def delete_signal(sender, _, name):
             dpg.delete_item(id)
     SIGNALS.pop(name)
     dpg.configure_item(dpg.get_item_parent(sender), show=False)
+    refresh_signal_widgets()
 
 def read_signal(sender, app_data):
     global N_SAMPLES, SIGNAL
@@ -177,7 +207,8 @@ def read_signal(sender, app_data):
         log(f"Could not read signal file: {e}", "error")
         return
         
-    register_signal(Signal(0, new_sig), sig_name())
+    register_signal(Signal(0, new_sig), unique_name(Path(path).stem))
+    refresh_signal_widgets()
 
 def register_signal(signal: Signal, name: str):
     if name in SIGNALS.keys():
@@ -365,7 +396,7 @@ def clear_quant_table():
     if dpg.does_item_exist("quant_table"):
         dpg.delete_item("quant_table", children_only=True)
 
-# TODO Task 5
+# TODO Task 4
 
 def average_signal():
     name = get_values("averaged-sig")
@@ -399,7 +430,8 @@ def convolve_signals():
     convolved_sig = Signal(0, t4.convolve_signals(SIGNALS[name1].sig, SIGNALS[name2].sig))
     register_signal(convolved_sig, f"{name1}∗{name2}")
 
-# TODO Task 6
+# TODO Task 5
+
 def clear_dft_table():
     for row in dpg.get_item_children("dft_table", 1) or []:
         dpg.delete_item(row)
@@ -465,6 +497,27 @@ def compute_idft_gui():
     drop_on_plot(None, out_name)
     log(f"Computed IDFT -> '{out_name}' (N={len(reconstructed)}).", "ok")
 
+# TODO Task 6
+
+def filter_signals():
+    name = get_values("filtered-sig")
+    if not name: return
+    name = name[0]
+
+    fil_type = dpg.get_value("fil_type")
+    fs = dpg.get_value("fir-fs")
+    fc = [dpg.get_value("fir-f1")]
+    if fil_type in ("Band pass", "Band stop"):
+        fc.append(dpg.get_value("fir-f2"))
+    attenuation = dpg.get_value("fir-attenuation")
+    tb = dpg.get_value("fir-tb")
+
+    h = t6.make_FIR(fil_type, fs, fc, attenuation, tb)
+    filtered_sig = Signal(0, t4.convolve_signals(SIGNALS[name].sig, h))
+
+    short = {"Low pass": "LPF", "High pass": "HPF", "Band pass": "BPF", "Band stop": "BSF"}
+    register_signal(filtered_sig, f"{name}_{short[fil_type]}")
+
 # Main GUI
 with dpg.file_dialog(directory_selector=False, show=False, modal=True,
                      callback=read_signal, tag="signal_file_dialog",
@@ -521,12 +574,7 @@ with dpg.window(tag="Primary Window"):
                             with dpg.table_row():
                                 with dpg.table_cell():
                                     dpg.add_text("Signals to add:")
-                                    dpg.add_child_window(
-                                        height=130, 
-                                        drop_callback=drop_on_window, 
-                                        payload_type="signal", 
-                                        tag="added-sigs"
-                                    )
+                                    signal_picker("added-sigs", height=100, multi=True)
                                     dpg.add_button(
                                         label="Add", 
                                         callback=add_signals
@@ -535,12 +583,7 @@ with dpg.window(tag="Primary Window"):
                                 with dpg.table_cell():
                                     with dpg.group(horizontal=True):
                                         dpg.add_text("Signals to subtract:")
-                                    dpg.add_child_window(
-                                        height=130, 
-                                        drop_callback=drop_on_window, 
-                                        payload_type="signal", 
-                                        tag="subtracted-sigs"
-                                    )
+                                    signal_picker("subtracted-sigs", height=100, multi=True)
                                     dpg.add_button(
                                         label="Subtract", 
                                         callback=subtract_signals
@@ -549,12 +592,7 @@ with dpg.window(tag="Primary Window"):
                             with dpg.table_row():
                                 with dpg.table_cell():
                                     dpg.add_text("Signal to amplify:")
-                                    dpg.add_child_window(
-                                        height=80, 
-                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                                        payload_type="signal", 
-                                        tag="amplified-sig"
-                                    )
+                                    signal_picker("amplified-sig")
                                     dpg.add_text("Amplification value:")
                                     dpg.add_input_float(tag="amp_val", default_value=1.0, step=0.5, format="%.1f")
                                     dpg.add_button(
@@ -565,12 +603,7 @@ with dpg.window(tag="Primary Window"):
                                 with dpg.table_cell():
                                     with dpg.group(horizontal=True):
                                         dpg.add_text("Signal to delay/advance:")
-                                    dpg.add_child_window(
-                                        height=80, 
-                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                                        payload_type="signal", 
-                                        tag="shifted-sig"
-                                    )
+                                    signal_picker("shifted-sig")
                                     dpg.add_text("Shift value (K):")
                                     dpg.add_input_float(tag="shift_val", default_value=0.0, step=0.5, format="%.1f")
                                     dpg.add_button(
@@ -582,12 +615,7 @@ with dpg.window(tag="Primary Window"):
                                 with dpg.table_cell():
                                     with dpg.group(horizontal=True):
                                         dpg.add_text("Signal to reverse:")
-                                    dpg.add_child_window(
-                                        height=80, 
-                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                                        payload_type="signal", 
-                                        tag="reversed-sig"
-                                    )
+                                    signal_picker("reversed-sig")
                                     dpg.add_button(
                                         label="Reverse", 
                                         callback=reverse_signal
@@ -621,12 +649,7 @@ with dpg.window(tag="Primary Window"):
                         dpg.add_text("Quantization Parameters:")
                         with dpg.child_window(width=-1, height=180):
                             dpg.add_text("Drag signal to quantize:")
-                            dpg.add_child_window(
-                                height=50, 
-                                drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                                payload_type="signal", 
-                                tag="quantized-sig"
-                            )
+                            signal_picker("quantized-sig")
                             dpg.add_spacer(height=5)
                             dpg.add_text("Quantize input mode:")
 
@@ -665,12 +688,7 @@ with dpg.window(tag="Primary Window"):
 
                         dpg.add_separator(label="Moving average:")
                         dpg.add_text("Input signal:")
-                        dpg.add_child_window(
-                            height=40, 
-                            drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                            payload_type="signal", 
-                            tag="averaged-sig"
-                        )
+                        signal_picker("averaged-sig")
                         dpg.add_text("Filter size:")
                         with dpg.group(horizontal=True):
                             dpg.add_input_int(tag="avg_size", default_value=3, step=2, min_value=3, width=120)
@@ -686,12 +704,7 @@ with dpg.window(tag="Primary Window"):
 
                         dpg.add_separator(label="Sharpen signals:")
                         dpg.add_text("Input signal:")
-                        dpg.add_child_window(
-                            height=40, 
-                            drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                            payload_type="signal", 
-                            tag="sharpened-sig"
-                        )
+                        signal_picker("sharpened-sig")
                         dpg.add_text("Derivative type:")
                         with dpg.group(horizontal=True):
                             dpg.add_radio_button(
@@ -712,19 +725,9 @@ with dpg.window(tag="Primary Window"):
 
                         dpg.add_separator(label="Convolve signals:")
                         dpg.add_text("Input signal 1:")
-                        dpg.add_child_window(
-                            height=40, 
-                            drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                            payload_type="signal", 
-                            tag="conv-sig-1"
-                        )
+                        signal_picker("conv-sig-1")
                         dpg.add_text("Input signal 2:")
-                        dpg.add_child_window(
-                            height=40, 
-                            drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)), 
-                            payload_type="signal", 
-                            tag="conv-sig-2"
-                        )
+                        signal_picker("conv-sig-2")
                         dpg.add_button(
                             label="Convolve", 
                             callback=convolve_signals
@@ -740,13 +743,7 @@ with dpg.window(tag="Primary Window"):
                             with dpg.table_row():
                                 with dpg.table_cell():
                                     dpg.add_text("Discrete Fourier Transform (DFT)")
-                                    with dpg.child_window(
-                                        tag="dft-sig",
-                                        height=45,
-                                        payload_type="signal",
-                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)),
-                                    ):
-                                        pass
+                                    signal_picker("dft-sig")
                                     dpg.add_spacer(height=4)
                                     dpg.add_input_float(
                                         label="Fs (Hz)",
@@ -765,21 +762,9 @@ with dpg.window(tag="Primary Window"):
                                 with dpg.table_cell():
                                     dpg.add_text("Inverse DFT (IDFT)")
                                     dpg.add_text("Amplitudes:")
-                                    with dpg.child_window(
-                                        tag="idft-amp-sig",
-                                        height=40,
-                                        payload_type="signal",
-                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)),
-                                    ):
-                                        pass
+                                    signal_picker("idft-amp-sig")
                                     dpg.add_text("Phases (rad):")
-                                    with dpg.child_window(
-                                        tag="idft-phase-sig",
-                                        height=40,
-                                        payload_type="signal",
-                                        drop_callback=lambda s, a: (dpg.delete_item(s, children_only=True), drop_on_window(s, a)),
-                                    ):
-                                        pass
+                                    signal_picker("idft-phase-sig")
                                     dpg.add_spacer(height=4)
                                     dpg.add_button(label="Compute IDFT", callback=compute_idft_gui)
 
@@ -800,9 +785,84 @@ with dpg.window(tag="Primary Window"):
                                 dpg.add_table_column(label="Phase (rad)")
 
                     # Task 6
-                    
                     with dpg.group(tag="Task 6", show=False):
-                        pass
+                        with dpg.child_window(label="Correlation", height=275):
+                            dpg.add_text("Correlation:")
+                            dpg.add_separator()
+                            # TODO Put correlation gui code here
+
+                        
+                        with dpg.child_window(label="FIR"):
+                            dpg.add_text("FIR:")
+                            dpg.add_separator()
+
+                            dpg.add_text("Input signal:")
+                            signal_picker("filtered-sig")
+
+                            on_type_change = lambda s, a: (
+                                dpg.configure_item("fir-f1", label="F1 (Hz)" if a in ("Band pass", "Band stop") else "Fc (Hz)"),
+                                dpg.configure_item("fir-f2", show=a in ("Band pass", "Band stop"))
+                            )
+
+                            dpg.add_text("Filter specifications:")
+                            with dpg.child_window(width=-1, height=145):
+                                with dpg.group(horizontal=True):
+                                    dpg.add_combo(
+                                        label="Filter type", 
+                                        width=110, 
+                                        items=["Low pass", "High pass", "Band pass", "Band stop"], 
+                                        default_value="Low pass", 
+                                        tag="fil_type",
+                                        callback=on_type_change
+                                    )
+                                    dpg.add_input_float(
+                                        label="Sampling Frequency (Hz)", 
+                                        width=70, step=0, format="%.1f", 
+                                        min_value=0.1, min_clamped=True,
+                                        default_value=8,
+                                        tag="fir-fs"
+                                    )
+
+                                dpg.add_separator()
+                                dpg.add_text("Cutoff value(s):")
+                                dpg.add_input_float(
+                                    label="Fc (Hz)", 
+                                    width=70, step=0, format="%.1f", 
+                                    min_value=0.1, min_clamped=True,
+                                    default_value=16,
+                                    tag="fir-f1"
+                                )
+                                dpg.add_input_float(
+                                    label="F2 (Hz)", 
+                                    width=70, step=0, format="%.1f", 
+                                    min_value=0.1, min_clamped=True,
+                                    default_value=32,
+                                    tag="fir-f2", show=False
+                                )
+
+                                dpg.add_separator()
+                                with dpg.group(horizontal=True):
+                                    dpg.add_input_int(
+                                        label="Stop attenuation", 
+                                        width=55, step=0, 
+                                        min_value=1, min_clamped=True, 
+                                        max_value=74, max_clamped=True,
+                                        default_value=21,
+                                        tag="fir-attenuation"
+                                    )
+                                    dpg.add_input_float(
+                                        label="Transition band", 
+                                        width=70, step=0, format="%.1f", 
+                                        min_value=0.1, min_clamped=True,
+                                        default_value=10,
+                                        tag="fir-tb"
+                                    )
+
+                            dpg.add_button(
+                                label="Apply filter", 
+                                callback=filter_signals
+                            )
+                            
 
                 with dpg.child_window(tag="plot_panel", height=550):
                     with dpg.plot(
@@ -819,8 +879,6 @@ with dpg.window(tag="Primary Window"):
                         dpg.set_axis_limits("x_axis", -5, 5)
 
             with dpg.group(tag="I/O display", horizontal=True):
-                
-
                 with dpg.child_window():
                     dpg.add_text("Output console:")
                     dpg.bind_item_font(dpg.last_item(), "console_font")
