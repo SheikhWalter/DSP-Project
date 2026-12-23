@@ -10,8 +10,8 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from Tasks_codes.correlation import (
-    classify_eog,
+from Tasks_codes.Task6 import (
+    classify_corr,
     estimate_time_delay,
     normalized_circular_correlation,
 )
@@ -105,7 +105,7 @@ class CorrelationPracticalTests(unittest.TestCase):
         class1 = [read_numbers(require_task_file(f"point3 Files/Class 1/down{i}.txt")) for i in range(1, 6)]
         class2 = [read_numbers(require_task_file(f"point3 Files/Class 2/up{i}.txt")) for i in range(1, 6)]
         for name in ("Test1.txt", "Test2.txt"):
-            result = classify_eog(
+            result = classify_corr(
                 read_numbers(require_task_file(f"point3 Files/Test Signals/{name}")), class1, class2
             )
             print(f"{name}: decision={result[0]}, averages={result[1]}, scores={result[2]}")
@@ -123,11 +123,11 @@ class CorrelationPracticalTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive finite"):
             estimate_time_delay([1], [1], 0)
         with self.assertRaisesRegex(ValueError, "exactly five"):
-            classify_eog([1], [], [[1]] * 5)
+            classify_corr([1], [], [[1]] * 5)
 
-    def test_eog_exact_tie_returns_none(self) -> None:
+    def test_classify_corr_exact_tie_returns_none(self) -> None:
         templates = [[1, 2, 3]] * 5
-        decision, averages, _ = classify_eog([1, 2, 3], templates, templates)
+        decision, averages, _ = classify_corr([1, 2, 3], templates, templates)
         self.assertIsNone(decision)
         self.assertEqual(averages[1], averages[2])
 
