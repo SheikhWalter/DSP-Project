@@ -1,5 +1,50 @@
 import math
 from collections.abc import Iterable
+from pathlib import Path
+
+# ==== Correlation =============================
+
+def correlate_signals(x: dict, y: dict):
+    if len(x) != len(y):
+        raise ValueError("Signals must have the same length")
+    
+    x, y = list(x.values()), list(y.values())
+    N = len(x)
+
+    norm = math.sqrt(math.fsum(v * v for v in x) * math.fsum(v * v for v in y)) / N
+    if norm == 0:
+        return {i: 0.0 for i in range(N)}   # Handles All-zero signal
+
+    correlation = {}
+    for i in range(N):
+        shifted_y = y[i:] + y[:i]   # Shifts second signal in a circular way
+
+        correlation[i] = math.fsum(x_i * y_i for x_i, y_i in zip(x, shifted_y))/N 
+        correlation[i] /= norm      # normalized correlation to range (-1, 1)
+
+    return correlation
+
+def compute_time_delay(x: dict, y: dict, fs: float):
+    corr = correlate_signals(x, y)
+    lag_idx = max(corr, key=lambda j: abs(corr[j]))
+    return lag_idx/fs
+
+def read_classes(path):
+    with open(path, "r") as file:
+        return {n: float(v) for n, v in enumerate(file.read().split())}
+
+def class_score(test, folder):
+    peaks = [max(correlate_signals(test, read_classes(p)).values())
+             for p in sorted(Path(folder).glob("*.txt"))]
+    return sum(peaks) / len(peaks)
+
+def classify_signal(test, class1_folder, class2_folder):    # We can read the class paths from the gui
+    score1 = class_score(test, class1_folder)
+    score2 = class_score(test, class2_folder)
+    label = "Class A" if score1 > score2 else "Class B"
+    return label, score1, score2
+
+# ==== FIR =====================================
 
 def ideal_response(fil_type, fc, n):
     # At n = 0, S(f) takes its limit, 2f
@@ -49,86 +94,3 @@ def make_FIR(fil_type, fs, fc, attenuation, tb):
 
     # Send back the filter as a signal
     return {n: x for n, x in zip(range(-M, M + 1), h)}
-
-
-def _correlation_samples(values: Iterable[float], name: str) -> tuple[float, ...]:
-    if isinstance(values, (str, bytes)):
-        raise TypeError(f"{name} must be an iterable of numeric samples")
-    try:
-        result = tuple(float(value) for value in values)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError(f"{name} must contain only finite numeric samples") from exc
-    if not result:
-        raise ValueError(f"{name} must not be empty")
-    if not all(math.isfinite(value) for value in result):
-        raise ValueError(f"{name} must contain only finite numeric samples")
-    return result
-
-
-def normalized_circular_correlation(
-    x: Iterable[float], y: Iterable[float]
-) -> tuple[list[int], list[float]]:
-
-    # sum(x[n] * y[(n+k) % N]) / (norm(x) * norm(y))
-    x_values = _correlation_samples(x, "x")
-    y_values = _correlation_samples(y, "y")
-    if len(x_values) != len(y_values):
-        raise ValueError("x and y must have equal lengths for circular correlation")
-    norm_x = math.sqrt(math.fsum(value * value for value in x_values))
-    norm_y = math.sqrt(math.fsum(value * value for value in y_values))
-    if norm_x == 0 or norm_y == 0:
-        raise ValueError("x and y must each have nonzero energy")
-    denominator = norm_x * norm_y
-    size = len(x_values)
-    indices = list(range(size))
-    values = [
-        math.fsum(x_values[n] * y_values[(n + lag) % size] for n in range(size)) / denominator
-        for lag in indices
-    ]
-    return indices, values
-
-
-def estimate_time_delay(
-    x: Iterable[float], y: Iterable[float], sampling_frequency: float
-) -> tuple[int, float]:
-    try:
-        frequency = float(sampling_frequency)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("sampling_frequency must be a positive finite number") from exc
-    if not math.isfinite(frequency) or frequency <= 0:
-        raise ValueError("sampling_frequency must be a positive finite number")
-    indices, values = normalized_circular_correlation(x, y)
-    lag = max(indices, key=values.__getitem__)
-    return lag, lag / frequency
-
-
-def classify_corr(
-    test_signal: Iterable[float],
-    class1_templates: Iterable[Iterable[float]],
-    class2_templates: Iterable[Iterable[float]],
-) -> tuple[int | None, dict[int, float], dict[int, list[float]]]:
-    test_values = _correlation_samples(test_signal, "test_signal")
-
-    def score_class(templates: Iterable[Iterable[float]], name: str) -> list[float]:
-        try:
-            template_list = list(templates)
-        except TypeError as exc:
-            raise ValueError(f"{name} must contain exactly five templates") from exc
-        if len(template_list) != 5:
-            raise ValueError(f"{name} must contain exactly five templates")
-        scores = []
-        for index, template in enumerate(template_list, start=1):
-            template_values = _correlation_samples(template, f"{name} template {index}")
-            if len(template_values) != len(test_values):
-                raise ValueError(f"{name} template {index} must match test_signal length")
-            _, correlation = normalized_circular_correlation(test_values, template_values)
-            scores.append(max(correlation))
-        return scores
-
-    scores = {
-        1: score_class(class1_templates, "class1_templates"),
-        2: score_class(class2_templates, "class2_templates"),
-    }
-    averages = {class_id: math.fsum(class_scores) / 5 for class_id, class_scores in scores.items()}
-    decision = None if averages[1] == averages[2] else (1 if averages[1] > averages[2] else 2)
-    return decision, averages, scores

@@ -220,26 +220,20 @@ def read_signal(sender, app_data):
 
     for path in paths:
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-            new_sig = {}
-            for line_number, line in enumerate(lines[3:], start=4):
-                if not line.strip():
-                    continue
-                parts = line.split()
-                if len(parts) < 2:
-                    raise ValueError(f"line {line_number} must contain an index and sample")
-                index, sample = int(parts[0]), float(parts[1])
-                if not math.isfinite(sample):
-                    raise ValueError(f"line {line_number} has a non-finite sample")
-                if index in new_sig:
-                    raise ValueError(f"duplicate sample index {index} on line {line_number}")
-                new_sig[index] = sample
-            if not new_sig:
-                raise ValueError("file contains no signal samples after its three header lines")
+            rows = [line.split() for line in path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()]
 
-            name = unique_name(path.stem)
-            register_signal(Signal(0, new_sig), name)
-        except (OSError, UnicodeError, ValueError) as exc:
+            if all(len(row) == 1 for row in rows):      # one value per line, no header
+                new_sig = {n: float(row[0]) for n, row in enumerate(rows)}
+            else:                                       # 3 header lines, then index and value
+                new_sig = {int(row[0]): float(row[1]) for row in rows[3:]}
+
+            if not new_sig:
+                raise ValueError("file contains no signal samples")
+
+            register_signal(Signal(0, new_sig), unique_name(path.stem))
+
+        except (OSError, IndexError, ValueError) as exc:
             log(f"Could not read signal '{path.name}': {exc}", "error")
 
     refresh_signal_widgets()
@@ -257,6 +251,7 @@ def register_signal(signal: Signal, name: str, log_added=True):
 
     if log_added:
         log(f"Added {name} successfully", "ok")
+    refresh_signal_widgets()
 
 def export_signal(sender, _, name):
     signal = ["0", "0", f"{len(SIGNALS[name].sig)}"] + [f"{int(n)} {x}" for n,x in SIGNALS[name].sig.items()]
@@ -305,12 +300,12 @@ def on_resize():
 def add_signals():
     names = get_values("added-sigs")
     sum_signal = Signal(0, t1.add_signals(tuple(SIGNALS[n].sig for n in names)))
-    register_signal(sum_signal, "+".join(names))
+    register_signal(sum_signal, unique_name("+".join(names)))
 
 def subtract_signals():
     names = get_values("subtracted-sigs")
     sub_signal = Signal(0, t1.subtract_signals(tuple(SIGNALS[n].sig for n in names)))
-    register_signal(sub_signal, "-".join(names))
+    register_signal(sub_signal, unique_name("-".join(names)))
 
 def amplify_signal():
     name = get_values("amplified-sig")
@@ -318,7 +313,7 @@ def amplify_signal():
     name = name[0]
     value = dpg.get_value("amp_val")
     amp_sig = Signal(0, t1.amplify_signal(SIGNALS[name].sig, value))
-    register_signal(amp_sig, f"{name}×{value}")
+    register_signal(amp_sig, unique_name(f"{name}×{value}"))
 
 def shift_signal():
     name = get_values("shifted-sig")
@@ -326,14 +321,14 @@ def shift_signal():
     name = name[0]
     k = dpg.get_value("shift_val")
     shift_sig = Signal(0, t1.shift_signal(SIGNALS[name].sig, k))
-    register_signal(shift_sig, f"{name}\\({k})")
+    register_signal(shift_sig, unique_name(f"{name}\\({k})"))
 
 def reverse_signal():
     name = get_values("reversed-sig")
     if not name: return
     name = name[0]
     rev_sig = Signal(0, t1.reverse_signal(SIGNALS[name].sig))
-    register_signal(rev_sig, f"~{name}")
+    register_signal(rev_sig, unique_name(f"~{name}"))
 
 #TODO Task 2:
 
@@ -358,7 +353,7 @@ def generate_sino_signal():
     if sig_type == "Discrete":
         gen_sig.type = 0
     
-    register_signal(gen_sig, f"{sig_desc['A']}*{func_name}({2*sig_desc["f"]/sig_desc["fs"]:.2f}πn + {sig_desc["theta"]})[{sig_type[0]}]")
+    register_signal(gen_sig, unique_name(f"{sig_desc['A']}*{func_name}({2*sig_desc["f"]/sig_desc["fs"]:.2f}πn + {sig_desc["theta"]})[{sig_type[0]}]"))
 
 #TODO Task 3
 
@@ -395,8 +390,8 @@ def quantize_signal_gui():
     quantized_name = f"{name}_Quantized"
     error_name = f"{name}_Error"
 
-    register_signal(quantized_signal_obj, quantized_name)
-    register_signal(error_signal_obj, error_name)
+    register_signal(quantized_signal_obj, unique_name(quantized_name))
+    register_signal(error_signal_obj, unique_name(error_name))
 
     # 2. Display quantized signal on plot
     drop_on_plot(sender=None, app_data=quantized_name)
@@ -443,7 +438,7 @@ def average_signal():
         return
 
     averaged_sig = Signal(0, t4.average_signal(SIGNALS[name].sig, size))
-    register_signal(averaged_sig, f"{name}_avg_{size}")
+    register_signal(averaged_sig, unique_name(f"{name}_avg_{size}"))
 
 def sharpen_signal():
     name = get_values("sharpened-sig")
@@ -452,7 +447,7 @@ def sharpen_signal():
     der = dpg.get_value("der_type")
 
     sharpened_sig = Signal(0, t4.sharpen_signal(SIGNALS[name].sig, der))
-    register_signal(sharpened_sig, f"{name}_{"1st" if der == "First" else "2nd"}_sharp")
+    register_signal(sharpened_sig, unique_name(f"{name}_{"1st" if der == "First" else "2nd"}_sharp"))
 
 def convolve_signals():
     name1 = get_values("conv-sig-1")
@@ -463,7 +458,7 @@ def convolve_signals():
     name2 = name2[0]
 
     convolved_sig = Signal(0, t4.convolve_signals(SIGNALS[name1].sig, SIGNALS[name2].sig))
-    register_signal(convolved_sig, f"{name1}∗{name2}")
+    register_signal(convolved_sig, unique_name(f"{name1}∗{name2}"))
 
 # TODO Task 5
 
@@ -493,8 +488,8 @@ def compute_dft_gui():
 
     amp_name = f"{name}_DFT_Amp"
     phase_name = f"{name}_DFT_Phase"
-    register_signal(amp_sig, amp_name)
-    register_signal(phase_sig, phase_name)
+    register_signal(amp_sig, unique_name(amp_name))
+    register_signal(phase_sig, unique_name(phase_name))
 
     clear_dft_table()
     df = fs / N if fs > 0 else 1.0
@@ -528,12 +523,11 @@ def compute_idft_gui():
 
     reconstructed = t5.idft(amps, phases)
     out_name = f"{amp_name.removesuffix('_DFT_Amp')}_IDFT"
-    register_signal(Signal(0, reconstructed), out_name)
+    register_signal(Signal(0, reconstructed), unique_name(out_name))
     drop_on_plot(None, out_name)
     log(f"Computed IDFT -> '{out_name}' (N={len(reconstructed)}).", "ok")
 
 # TODO Task 6
-CLASSIFICATION_TEST_SIGNAL = None
 
 def filter_signals():
     name = get_values("filtered-sig")
@@ -578,33 +572,29 @@ def filter_signals():
     filtered_sig = Signal(0, filtered)
 
     short = {"Low pass": "LPF", "High pass": "HPF", "Band pass": "BPF", "Band stop": "BSF"}
-    register_signal(filtered_sig, f"{name}_{short[fil_type]}_{method}")
+    register_signal(filtered_sig, unique_name(f"{name}_{short[fil_type]}_{method}"))
 
 
 def correlation_signal_values(picker_tag):
     names = get_values(picker_tag)
     if not names:
         raise ValueError("Choose a signal first. Load signals with the Read Signal button.")
-    return names[0], list(SIGNALS[names[0]].sig.values())
+    return names[0], SIGNALS[names[0]].sig
 
-
-def publish_correlation_output(base_name, indices, values):
+def publish_correlation_output(base_name, correlation):
     """Register and plot a correlation result as a reusable signal."""
     name = unique_name(base_name)
-    output = Signal(0, {int(index): float(value) for index, value in zip(indices, values)})
-    register_signal(output, name, log_added=False)
-    refresh_signal_widgets()
+    register_signal(Signal(0, correlation), unique_name(name), log_added=False)
     drop_on_plot(None, name)
     return name
-
 
 def correlate_gui():
     try:
         x_name, x = correlation_signal_values("corr-sig-1")
         y_name, y = correlation_signal_values("corr-sig-2")
-        indices, values = t6.normalized_circular_correlation(x, y)
-        publish_correlation_output(f"corr_{x_name}_{y_name}", indices, values)
-    except (OSError, ValueError, KeyError) as exc:
+        publish_correlation_output(f"corr_{x_name}_{y_name}", t6.correlate_signals(x, y))
+
+    except (ValueError, KeyError) as exc:
         log(f"Correlation could not be calculated: {exc}", "error")
 
 
@@ -613,58 +603,46 @@ def time_delay_gui():
         x_name, x = correlation_signal_values("delay-sig-1")
         y_name, y = correlation_signal_values("delay-sig-2")
         fs = dpg.get_value("corr-fs")
-        t6.estimate_time_delay(x, y, fs)
-        indices, values = t6.normalized_circular_correlation(x, y)
-        publish_correlation_output(f"delay_corr_{x_name}_{y_name}", indices, values)
+
+        delay = t6.compute_time_delay(x, y, fs)
+        publish_correlation_output(f"delay_corr_{x_name}_{y_name}", t6.correlate_signals(x, y))
+        log(f"Time delay: {delay:.6f} s", "ok")
+
     except (OSError, ValueError, KeyError) as exc:
-        log(f"Time delay could not be estimated: {exc}", "error")
+        log(f"Time delay could not be calculated: {exc}", "error")
 
 
-def load_correlation_test_signal(sender, app_data):
-    global CLASSIFICATION_TEST_SIGNAL
-    path = Path(app_data["file_path_name"])
-    try:
-        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        rows = [line.split() for line in lines]
-        if all(len(row) == 1 for row in rows):
-            values = [float(row[0]) for row in rows]
-        else:
-            values = [float(row[1]) for row in rows[3:] if len(row) >= 2]
-        if not values:
-            raise ValueError("the file contains no numeric samples")
-        CLASSIFICATION_TEST_SIGNAL = (path.name, values)
-        log(f"Loaded classification test signal from {path.name}", "ok")
-    except (OSError, UnicodeError, ValueError) as exc:
-        log(f"Could not load correlation signal: {exc}", "error")
+def select_class_folder(sender, app_data, label):
+    folder = Path(app_data["file_path_name"])
+    if not folder.is_dir():     # DPG can sometimes repeat the last folder name in the path
+        folder = Path(app_data["current_path"])
+
+    if not any(folder.glob("*.txt")):
+        log(f"No .txt files found in {folder}", "error")
+        return
+
+    CLASS_FOLDERS[label] = folder
+    box = f"class-{label}-box"
+    dpg.delete_item(box, children_only=True)
+    dpg.add_text(f"Folder: {folder.name}", parent=box)
+    dpg.add_separator(parent=box)
+    for file in sorted(folder.glob("*.txt")):
+        dpg.add_text(file.name, parent=box)
 
 
 def classify_test_signal_gui():
     try:
-        if CLASSIFICATION_TEST_SIGNAL is None:
-            raise ValueError("Load a test signal from file first.")
-        test_name, test_signal = CLASSIFICATION_TEST_SIGNAL
-        template_root = Path(__file__).resolve().parent / "Correlation Task Files" / "point3 Files"
+        name, test_signal = correlation_signal_values("class-sig")
+        if len(CLASS_FOLDERS) < 2:
+            raise ValueError("Select both class folders first.")
 
-        def load_templates(folder, prefix):
-            templates = []
-            for index in range(1, 6):
-                path = template_root / folder / f"{prefix}{index}.txt"
-                samples = [float(line.strip()) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-                templates.append(samples)
-            return templates
+        label, score_a, score_b = t6.classify_signal(test_signal, CLASS_FOLDERS["A"], CLASS_FOLDERS["B"])
 
-        class1 = load_templates("Class 1", "down")
-        class2 = load_templates("Class 2", "up")
-        decision, averages, _ = t6.classify_corr(test_signal, class1, class2)
-        if decision is None:
-            result = "The class averages are tied; no class was selected."
-        else:
-            movement = "Downward" if decision == 1 else "Upward"
-            result = f"Predicted Class {decision} ({movement})."
-        log(f"Template classification for {test_name}: {result}", "info")
-        log(f"Class 1 (Downward) average correlation: {averages[1]:.8f}", "info")
-        log(f"Class 2 (Upward) average correlation: {averages[2]:.8f}", "info")
-    except (OSError, UnicodeError, ValueError, KeyError) as exc:
+        log(f"Template classification for {name}: {label}", "info")
+        log(f"Class A average correlation: {score_a:.8f}", "info")
+        log(f"Class B average correlation: {score_b:.8f}", "info")
+    
+    except (OSError, ValueError, KeyError) as exc:
         log(f"Template classification could not be completed: {exc}", "error")
 
 # Main GUI
@@ -674,10 +652,9 @@ with dpg.file_dialog(directory_selector=False, show=False, modal=True,
     dpg.add_file_extension(".txt", color=(0, 255, 0, 255))
     dpg.add_file_extension(".*")
 
-with dpg.file_dialog(directory_selector=False, show=False, modal=True,
-                     callback=load_correlation_test_signal, tag="correlation_file_dialog",
-                     width=700, height=400):
-    dpg.add_file_extension(".txt", color=(0, 255, 0, 255))
+dpg.add_file_dialog(directory_selector=True, show=False, modal=True,
+                    callback=select_class_folder, tag="correlation_file_dialog",
+                    width=700, height=400)
 
 with dpg.window(tag="Primary Window"):
     with dpg.group(horizontal=True):
@@ -942,6 +919,7 @@ with dpg.window(tag="Primary Window"):
                     with dpg.group(tag="Task 6", show=False, horizontal=True):
                         with dpg.child_window(label="Correlation", width=475):
                             dpg.add_text("Correlation:")
+                            dpg.add_separator()
                             dpg.add_separator(label="Direct Correlation")
                             with dpg.group(horizontal=True):
                                 with dpg.group(width=215):
@@ -967,10 +945,23 @@ with dpg.window(tag="Primary Window"):
                             dpg.add_button(label="Estimate time delay", callback=time_delay_gui, width=-1)
 
                             dpg.add_separator(label="Classification")
-                            dpg.add_button(
-                                label="Load test signal from file",
-                                callback=lambda: dpg.show_item("correlation_file_dialog"), width=-1,
-                            )
+                            dpg.add_text("Test signal:")
+                            signal_picker("class-sig")
+
+                            with dpg.group(horizontal=True):
+                                for label in ("A", "B"):
+                                    with dpg.group(width=225):
+                                        dpg.add_text(f"Class {label}:")
+                                        dpg.add_button(
+                                            label="Select folder", width=210,
+                                            callback=lambda s, a, u: (
+                                                dpg.configure_item("correlation_file_dialog", user_data=u),
+                                                dpg.show_item("correlation_file_dialog")
+                                            ),
+                                            user_data=label
+                                        )
+                                        dpg.add_child_window(tag=f"class-{label}-box", width=210, height=110)
+
                             dpg.add_button(label="Classify test signal", callback=classify_test_signal_gui, width=-1)
 
                         
@@ -1001,7 +992,7 @@ with dpg.window(tag="Primary Window"):
                                         label="Sampling Frequency (Hz)", 
                                         width=70, step=0, format="%.1f", 
                                         min_value=0.1, min_clamped=True,
-                                        default_value=8,
+                                        default_value=8000,
                                         tag="fir-fs"
                                     )
 
@@ -1011,14 +1002,14 @@ with dpg.window(tag="Primary Window"):
                                     label="Fc (Hz)", 
                                     width=70, step=0, format="%.1f", 
                                     min_value=0.1, min_clamped=True,
-                                    default_value=16,
+                                    default_value=1500,
                                     tag="fir-f1"
                                 )
                                 dpg.add_input_float(
                                     label="F2 (Hz)", 
                                     width=70, step=0, format="%.1f", 
                                     min_value=0.1, min_clamped=True,
-                                    default_value=32,
+                                    default_value=2000,
                                     tag="fir-f2", show=False
                                 )
 
@@ -1029,14 +1020,14 @@ with dpg.window(tag="Primary Window"):
                                         width=55, step=0, 
                                         min_value=1, min_clamped=True, 
                                         max_value=74, max_clamped=True,
-                                        default_value=21,
+                                        default_value=50,
                                         tag="fir-attenuation"
                                     )
                                     dpg.add_input_float(
                                         label="Transition band", 
                                         width=70, step=0, format="%.1f", 
                                         min_value=0.1, min_clamped=True,
-                                        default_value=10,
+                                        default_value=500,
                                         tag="fir-tb"
                                     )
                                 dpg.add_radio_button(

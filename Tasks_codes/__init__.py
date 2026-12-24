@@ -26,6 +26,7 @@ TASKS = ["Task 1", "Task 2", "Task 3", "Task 4", "Task 5", "Task 6"]
 N_SAMPLES = None
 SIGNALS: dict[str, Signal] = {}
 SIGNAL_PICKERS = []
+CLASS_FOLDERS = {}
 SIG_NUM = 0
 MAX_LINES = 200
 LEVEL_COLORS = {
